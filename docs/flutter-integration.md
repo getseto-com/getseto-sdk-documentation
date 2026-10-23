@@ -1,7 +1,7 @@
 # GetSetO KYC SDK — Flutter Integration Guide
 
-> **Version:** 1.2.0
-> **Flutter SDK requirement:** ≥ 3.10.1
+> **Version:** 1.3.0
+> **Dart SDK requirement:** ≥ 3.10.1 < 4.0.0
 
 ---
 
@@ -13,8 +13,8 @@ Embed a complete eKYC journey into your Flutter app with a single method call.
 
 ## Prerequisites
 
-- Flutter **3.10.1** or later
-- Dart **3.10.1** or later
+- Flutter with a compatible Dart SDK (the package declares `flutter: ">=1.17.0"`)
+- Dart **3.10.1** or later, below **4.0.0**
 - Your **API key** (provided by GetSetO)
 - Your **tenant name** (the display name for your brand)
 - Your **tenant logo** as a Flutter `ImageProvider`
@@ -33,7 +33,7 @@ dependencies:
   getseto_sdk:
     git:
       url: https://github.com/getseto-com/getseto-sdk.git
-      ref: v1.2.0   # pin to a specific release tag
+      ref: v1.3.0   # pin to a specific release tag
 ```
 
 Then fetch the package:
@@ -187,7 +187,7 @@ await GetsetoKyc.launch(
 );
 ```
 
-The SDK presents a full-screen modal over your app. When the user completes or exits the journey, the modal is dismissed and the `Future` returned by `launch()` completes.
+The SDK presents a full-screen modal over your app. `await GetsetoKyc.launch(...)` completes when that route is dismissed.
 
 ---
 
@@ -204,6 +204,7 @@ The SDK presents a full-screen modal over your app. When the user completes or e
 | `theme` | `GetsetoKycTheme?` | Optional branding configuration. Defaults to the SDK's built-in theme when omitted. |
 | `locale` | `String` | BCP 47 language tag (e.g., `'en'`, `'hi'`, `'gu'`). Defaults to `'en'`. |
 | `googleSignInClientId` | `String?` | Your Google OAuth 2.0 web client ID. Required only if Google Sign-In is enabled for your tenant. |
+| `source` | `ApplicationCreationSources` | Optional journey source. Defaults to `ApplicationCreationSources.kyc`. |
 | `accessToken` | `ApplicationAccessToken?` | **Advanced.** Pre-obtained access token for bypassing the SDK's own OTP login. When set, the SDK skips the mobile/OTP screens and starts the KYC journey directly. See [Advanced: Access Token Login](#advanced-access-token-login) for details. |
 
 ### `KycEnvironment` values
@@ -229,7 +230,7 @@ onComplete: (KycResult result) {
   final String status = result.status;     // e.g. "COMPLETED", "PENDING"
   final String? msg   = result.message;    // optional human-readable message
 
-  // Navigate the user forward in your app or show a confirmation screen.
+  // Store the result; navigate after await GetsetoKyc.launch(...) completes.
 },
 ```
 
@@ -244,7 +245,7 @@ onError: (Object error) {
 },
 ```
 
-> The SDK dismisses its own modal before invoking either callback, so `context` is safe to use for navigation inside the handler (check `context.mounted` first as a best practice).
+> `onComplete` fires before the SDK modal closes. The congratulations screen remains visible briefly, then the route is dismissed and `await GetsetoKyc.launch(...)` completes. In access-token mode, normal Logout and Back with no previous steps dismiss the SDK without calling `onError`.
 
 ---
 
@@ -256,7 +257,6 @@ A fully working reference app is included alongside this guide:
 example/
 ├── lib/main.dart            ← complete integration code
 ├── android/                 ← Android platform config with all required permissions
-├── ios/                     ← iOS platform config with all required permissions
 └── pubspec.yaml             ← dependency setup
 ```
 

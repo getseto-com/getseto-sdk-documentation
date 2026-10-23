@@ -67,7 +67,7 @@ const myTheme = GetsetoKycTheme(
 
 | Field | Type | Description |
 |---|---|---|
-| `brightness` | `Brightness` | Overall light/dark mode for the SDK UI. Default: `Brightness.dark`. |
+| `brightness` | `Brightness` | Overall light/dark mode for the SDK UI. Default: `Brightness.light`. |
 | `primaryColor` | `Color?` | Brand accent color used for buttons, highlights, and active states. |
 | `backgroundColor` | `Color?` | Background color for SDK screens. |
 | `headerColor` | `Color?` | Background color for the SDK header/app bar. |

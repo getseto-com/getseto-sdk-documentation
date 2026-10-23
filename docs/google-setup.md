@@ -120,6 +120,7 @@ In your Flutter app, pass the Web Client ID when configuring the SDK:
 
 ```dart
 final config = GetsetoKycConfig(
+  environment: KycEnvironment.uat,
   apiKey: 'your-api-key',
   tenantName: 'Your Company',
   logo: AssetImage('assets/logo.png'),

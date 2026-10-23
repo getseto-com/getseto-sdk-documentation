@@ -160,7 +160,7 @@ public class GetSetoApiClient
         var encryptedData = AesEncrypt(innerPayload);
 
         // 2. POST to the API
-        var response = await _httpClient.PostAsJsonAsync("/api/tenant-api/status", new { Data = encryptedData });
+        var response = await _httpClient.PostAsJsonAsync("api/tenant-api/status", new { Data = encryptedData });
         response.EnsureSuccessStatusCode();
 
         // 3. Decrypt the response
@@ -215,6 +215,8 @@ public record ApplicationStatusResult(string ApplicationStatus, string LastStage
 ```
 
 **Usage:**
+
+Use a `baseUrl` ending in `/` (for example, `https://your-api-host/Prod/`)
 
 ```csharp
 var client = new GetSetoApiClient(
@@ -317,7 +319,7 @@ Build the plain-text payload below, encrypt it with your Secret Key using the sa
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `Mobile` | string | Yes | The user's 10-digit mobile number. Must begin with 5, 6, 7, 8, or 9. |
-| `MobileRelationshipId` | integer | Conditional | Relationship type ID (e.g. `1` for "Self"). Provided to you during tenant onboarding. Pass an empty string for source=Modification. |
+| `MobileRelationshipId` | integer | Yes | Relationship type ID (e.g. `1` for "Self"). Provided to you during tenant onboarding; required for KYC and Modification. |
 | `ClientCode` | string | Conditional | Your client code if source is Modification. Pass an empty string for source=KYC. |
 | `Source` | integer | Yes | Journey type. `1` = KYC (default), `4` = Modification. See table below. |
 
@@ -391,7 +393,7 @@ public async Task<AccessTokenResponse> GetAccessTokenAsync(string mobile, int mo
 
     // 3. POST to GetSetO
     var response = await _httpClient.PostAsJsonAsync(
-        "/api/tenant-api/access-token",
+        "api/tenant-api/access-token",
         new { Data = encryptedData }
     );
     response.EnsureSuccessStatusCode();
@@ -461,7 +463,7 @@ Every error from this endpoint (and all GetSetO API endpoints) returns the same 
 |---|---|---|
 | `401 Unauthorized` | `50009` | `ApiKey` header is missing, incorrect, or the tenant account is deactivated. |
 | `422 Unprocessable Entity` | `50001` | `Mobile` field is missing or has an invalid format. Must be 10 digits and begin with 5, 6, 7, 8, or 9. |
-| `422 Unprocessable Entity` | `50002` | `MobileRelationshipId` is missing or is `0`. |
+| `422 Unprocessable Entity` | `50002` | `MobileRelationshipId` is missing |
 | `400 Bad Request` | `50003` | A KYC application already exists for this mobile number but under a **different** `MobileRelationshipId`. The `Message` field includes the existing application number and relationship name. |
 | `500 Internal Server Error` | `50006`–`50012` | Unexpected server-side error. Contact GetSetO support. |
 
