@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.0 - 2026-11-26
+- Documentation synced with SDK v1.5.0
+
+
 ## v1.4.0 - 2026-11-11
 - Documentation synced with SDK v1.4.0
 

@@ -13,7 +13,7 @@ dependencies:
   getseto_sdk:
     git:
       url: https://github.com/getseto-com/getseto-sdk.git
-      ref: v1.4.0
+      ref: v1.5.0
 
 flutter:
   uses-material-design: true
