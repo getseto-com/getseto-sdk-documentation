@@ -1,100 +1,14 @@
-# GetSetO KYC SDK (Flutter)
+# GetSetO SDK for Flutter
 
-The GetSetO KYC SDK provides a full-screen, self-contained eKYC onboarding journey that you embed into your existing Flutter app with a single method call. The SDK manages its own screens and navigation internally — you only need to supply your API credentials, a logo, and handle the result when the journey finishes.
+> **Version:** 1.6.0
 
----
+Add GetSetO KYC to your Flutter app. You can use the SDK's mobile OTP flow or pass a short-lived access token after your backend verifies the applicant.
 
-## 🚀 Quick Start
+- [Flutter integration](docs/flutter-integration.md) walks you through installation, Android setup, SDK startup and callbacks.
+- [GetSetO API](docs/getseto-api.md) shows how to check application status and request an access token from your backend.
+- [Google Sign-In setup](docs/google-setup.md) covers Android certificates and the OAuth web client ID.
+- [Theming](docs/theming.md) covers colors, fonts and buttons.
+- [Troubleshooting](docs/troubleshooting.md) covers installation, launch and common integration errors.
+- [Android example](example/README.md) shows how to initialize the SDK, launch KYC and handle the result in your app.
 
-### 1. Add dependency
-
-```yaml
-getseto_sdk:
-  git:
-    url: https://github.com/getseto-com/getseto-sdk.git
-    ref: v1.5.0
-```
-
----
-
-### 2. Launch KYC
-
-```dart
-await GetsetoKyc.launch(
-  context,
-  config: GetsetoKycConfig(
-    environment: KycEnvironment.uat,
-    apiKey: 'YOUR_API_KEY',
-    tenantName: 'Your Brand Name',
-    logo: const AssetImage('assets/logo.png'),
-  ),
-  callbacks: GetsetoKycCallbacks(
-    onComplete: (result) {
-      print(result.applicationId);
-    },
-    onError: (error) {
-      print(error);
-    },
-  ),
-);
-```
-
----
-
-## 📚 Documentation
-
-* 👉 Full Integration Guide: `docs/flutter-integration.md`
-* 🎨 Theming Guide: `docs/theming.md`
-* 🛠 Troubleshooting: `docs/troubleshooting.md`
-* 🔌 GetSetO API: `docs/getseto-api.md`
-
----
-
-## 🧪 Example App
-
-Check the `example/` folder for a developer demo app.
-
----
-
-## 🧠 How it works
-
-* SDK runs as a full-screen flow
-* Navigation is handled internally
-* Host app only:
-
-  * launches SDK
-  * receives callbacks
-
----
-
-## 🔑 Two ways to start the KYC journey
-
-**Option 1 — SDK handles login (default)**
-
-The SDK shows its own mobile number entry and OTP verification screens. No extra work required.
-
-**Option 2 — Your app handles login (advanced)**
-
-Your app verifies the user via your own OTP flow, your backend fetches an access token from GetSetO server-to-server, and you pass it to the SDK. The SDK skips its own login screens and goes straight to the KYC steps.
-
-See the [Advanced Integration section](docs/flutter-integration.md#advanced-access-token-login) for step-by-step instructions.
-
----
-
-## 📦 Versioning
-
-Current version: **1.5.0**
-
-> 0.x versions are development releases and may include breaking changes.
-
----
-
-## 🔐 Security Note
-
-Do not expose your API key in public repositories.
-
----
-
-## 📞 Support
-
-For integration support, contact GetSetO team.
+Contact GetSetO for repository access, your GetSetO credentials and integration support.

@@ -1,353 +1,106 @@
-# GetSetO API — Application Status
+# GetSetO API
 
-This guide explains how to query the real-time status of a KYC application from your own backend or server-side code using the GetSetO API.
+Call the GetSetO API from your backend to check an application's status or request a short-lived token for SDK login. Use the HTTPS base URL GetSetO provided for your environment.
 
----
-
-## Overview
-
-After a user completes the KYC journey inside the SDK, your app receives an `applicationId` in the `onComplete` callback. You can use this ID at any time to fetch the current status of that application from the GetSetO backend.
-
-All API requests are:
-
-- Authenticated with your **Tenant API Key** (sent as an HTTP header)
-- Encrypted with your **Secret Key** (AES-256-CBC)
-
-Both keys are provided to you by GetSetO during onboarding.
-
----
-
-## Prerequisites
-
-| Item | Description |
+| Credential | Where it belongs |
 |---|---|
-| **Tenant API Key** | Identifies your organisation. Sent in every request header. |
-| **Secret Key** | 32-character UTF-8 string used to encrypt and decrypt all payloads. Keep this secret — never expose it in client-side code. |
-| **Application ID** | The integer `applicationId` you received in the `onComplete` callback when the user finished the KYC journey. |
+| SDK API key | Set `GetsetoKycConfig.apiKey` in your Flutter app. |
+| Tenant API Key | Keep this key on your backend and send it in the `ApiKey` header on GetSetO API requests. |
+| Secret Key | Keep this key on your backend. Use it to encrypt requests to both endpoints and decrypt the status response. |
 
----
+Store your backend credentials in a secrets manager. Limit access to the applicant data and tokens returned by these endpoints. Keep credentials, tokens, encrypted request bodies and applicant data out of your logs.
 
-## Endpoint
+## Encryption and request format
 
-```
+Send `Content-Type: application/json` to both endpoints. Each request wraps the encrypted payload in a JSON object with a `Data` string. Use the field names and casing shown in the examples, including inside the encrypted payload.
+
+1. Serialize the endpoint's inner payload as UTF-8 JSON.
+2. Convert the issued Secret Key to UTF-8 bytes. AES-256 requires exactly **32 bytes**. A string with 32 characters can encode to a different byte length. Use the issued key bytes directly.
+3. Generate a fresh random 16-byte initialization vector (IV). Encrypt the JSON with AES-256-CBC and PKCS#7 padding.
+4. Concatenate the IV followed by the ciphertext, Base64-encode the combined bytes and send `{"Data":"<base64>"}`.
+
+For a successful status response, Base64-decode `Data`, take the first 16 bytes as the IV, decrypt the remainder with the same key and padding, then parse the UTF-8 JSON. The access-token endpoint returns plain JSON over HTTPS. Handle HTTP errors before decrypting or parsing a success response.
+
+## Application status
+
+```http
 POST /api/tenant-api/status
 Content-Type: application/json
 ApiKey: YOUR_TENANT_API_KEY
 ```
 
----
-
-## How encryption works
-
-The API uses a symmetric **AES-CBC / PKCS7** scheme. Both the request body you send and the response body you receive are encrypted with the same Secret Key.
-
-**Encryption steps (for a request):**
-
-1. Build the inner JSON payload: `{ "Data": "<applicationId>" }`
-2. Generate a random 16-byte IV.
-3. Encrypt the JSON bytes using AES-CBC with PKCS7 padding and your Secret Key (UTF-8 encoded).
-4. Prepend the IV to the ciphertext bytes: `[IV bytes (16)] + [ciphertext bytes]`
-5. Base64-encode the combined byte array.
-6. Wrap the result in the outer envelope and POST it: `{ "Data": "<base64 string>" }`
-
-**Decryption steps (for a response):**
-
-1. Receive the JSON response: `{ "Data": "<base64 string>" }`
-2. Base64-decode the `Data` value.
-3. Extract the first 16 bytes as the IV; the remaining bytes are the ciphertext.
-4. Decrypt using AES-CBC with PKCS7 padding and your Secret Key.
-5. Parse the decrypted JSON string into the `ApplicationStatus` object.
-
----
-
-## Request
-
-### Plain text payload
+Encrypt the following inner payload. `Data` contains the positive numeric Application ID **as a string**. You can capture this ID in the SDK's `onComplete` callback. Your backend should authorize the caller to view the requested application before querying its status.
 
 ```json
-{
-  "Data": "12345"
-}
-```
-"12345" is the **Application ID as a string**.
-
-### HTTP request body
-
-```json
-{
-  "Data": "<AES-CBC encrypted, Base64-encoded Plain text payload>"
-}
+{"Data":"12345"}
 ```
 
-
----
-
-## Response
-
-### HTTP response body
+HTTP 200 returns an encrypted envelope.
 
 ```json
-{
-  "Data": "<AES-CBC encrypted, Base64-encoded response>"
-}
+{"Data":"<base64 IV and ciphertext>"}
 ```
 
-### Decrypted inner response
+After decryption, you get JSON like the following.
 
 ```json
 {
-  "ApplicationStatus": "Approved",
+  "ApplicationStatus": "ReviewPending",
   "LastStageCompleted": "IPV",
-  "Mobile": "98XXXXXXXX",
-  "Email": "user@example.com"
+  "Mobile": "9000000000",
+  "Email": "applicant@example.com"
 }
 ```
 
-### Response fields
+`ApplicationStatus` is the current application status. `LastStageCompleted` identifies the last recorded stage. `Mobile` and `Email` are applicant contact fields.
 
-| Field | Type | Description |
-|---|---|---|
-| `ApplicationStatus` | string (enum) | Current status of the KYC application. See the table below. |
-| `LastStageCompleted` | string | Identifier of the last KYC stage the applicant successfully completed. |
-| `Mobile` | string | Applicant's registered mobile number. |
-| `Email` | string | Applicant's registered email address. |
-
-### `ApplicationStatus` values
-
-| Value | Meaning |
+| `ApplicationStatus` | Meaning |
 |---|---|
-| `Pending` | Application not yet completed; awaiting user to complete all steps. |
-| `ReviewPending` | Application submitted; awaiting verifier review. |
-| `Assigned` | Application assigned to a verifier. |
-| `OnHold` | Application is on hold by verifier. |
-| `Approved` | Application approved successfully. |
-| `ApprovedBoPending` | Application approved; back-office processing is pending. |
-| `ApprovedCancelled` | Application was approved but subsequently cancelled. |
-| `Rejected` | Application rejected; applicant must re-submit after clearing all issues raised by verifier. |
-| `SystemRejected` | Application rejected by the back-office system. |
-| `Cancelled` | Application was cancelled. |
+| `Pending` | Application in progress. |
+| `ReviewPending` | Submitted and awaiting review. |
+| `Assigned` | Assigned for review. |
+| `OnHold` | On hold. |
+| `Approved` | Approved. |
+| `Rejected` | Rejected. |
+| `Cancelled` | Cancelled. |
+| `ApprovedCancelled` | Approved previously and later cancelled. |
 
----
+Treat unfamiliar status values as unknown until you confirm their meaning. After the applicant reaches the SDK completion screen, use this endpoint to check the current approval status.
 
-## Code example
+## Access token
 
-### C\#
-
-No external packages required — uses the built-in `System.Security.Cryptography.Aes` and `System.Net.Http.HttpClient`.
-
-```csharp
-using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-
-public class GetSetoApiClient
-{
-    private readonly HttpClient _httpClient;
-    private readonly string _secretKey;
-
-    public GetSetoApiClient(string tenantApiKey, string secretKey, string baseUrl)
-    {
-        _secretKey = secretKey;
-        _httpClient = new HttpClient { BaseAddress = new Uri(baseUrl) };
-        _httpClient.DefaultRequestHeaders.Add("ApiKey", tenantApiKey);
-    }
-
-    public async Task<ApplicationStatusResult> GetApplicationStatusAsync(int applicationId)
-    {
-        // 1. Build and encrypt the inner payload
-        var innerPayload = JsonSerializer.Serialize(new { Data = applicationId.ToString() });
-        var encryptedData = AesEncrypt(innerPayload);
-
-        // 2. POST to the API
-        var response = await _httpClient.PostAsJsonAsync("api/tenant-api/status", new { Data = encryptedData });
-        response.EnsureSuccessStatusCode();
-
-        // 3. Decrypt the response
-        var responseEnvelope = await response.Content.ReadFromJsonAsync<DataEnvelope>();
-        var decryptedJson = AesDecrypt(responseEnvelope!.Data);
-        return JsonSerializer.Deserialize<ApplicationStatusResult>(decryptedJson)!;
-    }
-
-    private string AesEncrypt(string plainText)
-    {
-        var key = Encoding.UTF8.GetBytes(_secretKey); // must be 32 bytes for AES-256
-
-        using var aes = Aes.Create();
-        aes.GenerateIV();
-        aes.Key = key;
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.PKCS7;
-
-        using var encryptor = aes.CreateEncryptor();
-        var plainBytes = Encoding.UTF8.GetBytes(plainText);
-        var cipherBytes = encryptor.TransformFinalBlock(plainBytes, 0, plainBytes.Length);
-
-        // Prepend IV to ciphertext, then Base64-encode
-        var combined = new byte[aes.IV.Length + cipherBytes.Length];
-        aes.IV.CopyTo(combined, 0);
-        cipherBytes.CopyTo(combined, aes.IV.Length);
-        return Convert.ToBase64String(combined);
-    }
-
-    private string AesDecrypt(string cipherText)
-    {
-        var key = Encoding.UTF8.GetBytes(_secretKey);
-        var combined = Convert.FromBase64String(cipherText);
-
-        var iv = combined[..16];
-        var cipherBytes = combined[16..];
-
-        using var aes = Aes.Create();
-        aes.Key = key;
-        aes.IV = iv;
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.PKCS7;
-
-        using var decryptor = aes.CreateDecryptor();
-        var plainBytes = decryptor.TransformFinalBlock(cipherBytes, 0, cipherBytes.Length);
-        return Encoding.UTF8.GetString(plainBytes);
-    }
-}
-
-public record DataEnvelope(string Data);
-public record ApplicationStatusResult(string ApplicationStatus, string LastStageCompleted, string Mobile, string Email);
-```
-
-**Usage:**
-
-Use a `baseUrl` ending in `/` (for example, `https://your-api-host/Prod/`)
-
-```csharp
-var client = new GetSetoApiClient(
-    tenantApiKey: "YOUR_TENANT_API_KEY",
-    secretKey: "YOUR_32_CHAR_SECRET_KEY_________",
-    baseUrl: "API_BASE_URL_PROVIDED_TO_YOU"
-);
-
-var status = await client.GetApplicationStatusAsync(applicationId: 12345);
-
-Console.WriteLine(status.ApplicationStatus);   // e.g. "Approved"
-Console.WriteLine(status.LastStageCompleted);  // e.g. "IPV"
-Console.WriteLine(status.Mobile);
-Console.WriteLine(status.Email);
-```
-
----
-
-## Error responses
-
-| HTTP status | Meaning |
-|---|---|
-| `400 Bad Request` | Missing or invalid `Data` field, or the decrypted Application ID is invalid. |
-| `401 Unauthorized` | Missing or incorrect `ApiKey` header. |
-| `404 Not Found` | No application found for the given ID under your tenant. |
-| `500 Internal Server Error` | Unexpected server error. Contact GetSetO support. |
-
----
-
-## Security notes
-
-- Store your **Secret Key** in a secure secrets manager (e.g. AWS Secrets Manager, Azure Key Vault). Never hard-code it or commit it to source control.
-- Call this API only from your **server-side backend**. Never call it directly from the Flutter app — doing so would expose your Secret Key to end users.
-- Rotate your Secret Key periodically and update your backend configuration accordingly.
-
----
-
-## Get Access Token (Server-to-Server)
-
-This endpoint lets your backend generate a short-lived access token for a specific mobile number. You pass this token to the Flutter SDK so the user can start the KYC journey **without going through the OTP login inside the SDK**.
-
-> **Think of it this way:** Normally the SDK asks the user for their mobile number and OTP by itself. With this flow, *you* handle the OTP in your own app, and once verified, you ask GetSetO for a "pass" (the access token) that lets the SDK skip its own login screens.
-
-### When should you use this?
-
-Use this endpoint when:
-
-- Your app already has its own OTP or authentication flow and you don't want to ask the user to verify their mobile a second time inside the SDK.
-- You want to keep the login experience consistent with your own app's design.
-- You want tighter control over when and how users are authenticated before starting KYC.
-
-### Important — keep your Secret Key on the server
-
-**Your Secret Key must never appear in your Flutter (client-side) app.** This call must always come from your own backend server. Your Flutter app asks *your server* for the token, and your server calls GetSetO.
-
-```
-Your Flutter App
-      │
-      │  (your own API — you design this)
-      ▼
-Your Backend Server
-      │
-      │  POST /api/tenant-api/access-token
-      │  (server-to-server, encrypted with Secret Key)
-      ▼
-GetSetO API  →  returns Access Token
-      │
-      ▼
-Your Backend Server returns the Token to your Flutter App
-      │
-      ▼
-Flutter SDK uses the Token to start the KYC journey
-```
-
-### Endpoint
-
-```
+```http
 POST /api/tenant-api/access-token
 Content-Type: application/json
 ApiKey: YOUR_TENANT_API_KEY
 ```
 
-### Request
+Verify the applicant's identity through your own authentication system, for example with a mobile OTP. Authenticate and authorize the token request using that verified session. On your backend, use the mobile number verified in the session and the relationship, source and client code the applicant is authorized to use.
 
-Build the plain-text payload below, encrypt it with your Secret Key using the same AES-CBC method described above, and send it wrapped in `DataObject`.
-
-**Plain-text payload (before encryption):**
+Encrypt an inner payload like this one.
 
 ```json
 {
-  "Mobile": "9876543210",
+  "Mobile": "9000000000",
   "MobileRelationshipId": 1,
   "ClientCode": "",
   "Source": 1
 }
 ```
 
-**Field reference:**
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `Mobile` | string | Yes | The user's 10-digit mobile number. Must begin with 5, 6, 7, 8, or 9. |
-| `MobileRelationshipId` | integer | Yes | Relationship type ID (e.g. `1` for "Self"). Provided to you during tenant onboarding; required for KYC and Modification. |
-| `ClientCode` | string | Conditional | Your client code if source is Modification. Pass an empty string for source=KYC. |
-| `Source` | integer | Yes | Journey type. `1` = KYC (default), `4` = Modification. See table below. |
-
-**`Source` values:**
-
-| Value | Description |
+| Field | Requirement |
 |---|---|
-| `1` | KYC — standard new account onboarding journey (most common). |
-| `4` | Modification — update details on an existing account. |
+| `Mobile` | The verified 10-digit number, starting with 5, 6, 7, 8 or 9. Validate it in your backend. |
+| `MobileRelationshipId` | Use the positive integer relationship ID provided to you by GetSetO. |
+| `Source` | Choose a journey enabled for your account. Use `1` for standard KYC (the default if omitted) or `4` for modification. |
+| `ClientCode` | Required for modification, up to 50 characters. Omit it or use an empty string for standard KYC. |
 
-**HTTP request body:**
-
-```json
-{
-  "Data": "<AES-CBC encrypted, Base64-encoded plain-text payload>"
-}
-```
-
-### Response
-
-> Unlike the Status endpoint, the response from this endpoint is **plain JSON — not encrypted**. Read it directly without decrypting.
-
-**HTTP response body:**
+HTTP 200 returns plain JSON. The fields used for SDK integration are shown below. Your backend can ignore additional response fields.
 
 ```json
 {
-  "Token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "Mobile": "9876543210",
+  "Token": "<short-lived GetSetO access token>",
+  "Mobile": "9000000000",
   "MobileRelationshipId": 1,
   "ClientCode": "",
   "Source": 1,
@@ -355,133 +108,146 @@ Build the plain-text payload below, encrypt it with your Secret Key using the sa
 }
 ```
 
-**Response fields:**
+`Token` is a JWT that expires **120 seconds after issuance**. Request it immediately before launching the SDK. Return only the token and the identity and journey fields the SDK needs, and pass those fields through unchanged. Use `AppExists` if you need to know whether GetSetO found an application that the same applicant can resume for that journey. The SDK selects the next step when it validates the token. [Flutter access token login](flutter-integration.md#access-token-login)
 
-| Field | Type | Description |
-|---|---|---|
-| `Token` | string | The JWT access token. Pass this to the Flutter SDK. |
-| `AppExists` | boolean | `true` = a KYC application already exists for this mobile number (the SDK will **resume** it). `false` = no existing application (the SDK will **start a fresh** journey). |
-| `Mobile` | string | The mobile number you sent (echoed back for confirmation). |
-| `MobileRelationshipId` | integer | The relationship ID you sent (echoed back). |
-| `ClientCode` | string | The client code you sent (echoed back). |
-| `Source` | integer | The source you sent (echoed back). |
+## Errors
 
-> You do not need to handle `AppExists` differently in Flutter — the SDK takes care of resume vs. new journey automatically based on the token.
-
-### C\# example
-
-This example extends the same `GetSetoApiClient` class shown in the Status section above. The `AesEncrypt` helper is the same one defined there.
-
-```csharp
-/// <summary>
-/// Calls GetSetO server-to-server to generate an access token for a verified mobile number.
-/// Call this ONLY from your backend after your own OTP verification is complete.
-/// </summary>
-public async Task<AccessTokenResponse> GetAccessTokenAsync(string mobile, int mobileRelationshipId)
-{
-    // 1. Build the plain-text payload
-    var innerPayload = JsonSerializer.Serialize(new
-    {
-        Mobile = mobile,
-        MobileRelationshipId = mobileRelationshipId,
-        ClientCode = "",  // pass your client code here if your workflow requires it
-        Source = 1        // 1 = KYC journey
-    });
-
-    // 2. Encrypt the payload (same AesEncrypt helper as the Status endpoint)
-    var encryptedData = AesEncrypt(innerPayload);
-
-    // 3. POST to GetSetO
-    var response = await _httpClient.PostAsJsonAsync(
-        "api/tenant-api/access-token",
-        new { Data = encryptedData }
-    );
-    response.EnsureSuccessStatusCode();
-
-    // 4. The response is plain JSON — no decryption needed
-    var result = await response.Content.ReadFromJsonAsync<AccessTokenResponse>();
-    return result!;
-}
-
-// Response model
-public record AccessTokenResponse(
-    string Token,
-    bool AppExists,
-    string Mobile,
-    int MobileRelationshipId,
-    string ClientCode,
-    int Source
-);
-```
-
-**Usage — your backend controller:**
-
-```csharp
-// Your backend exposes this endpoint to your Flutter app.
-// It verifies the OTP first, then fetches the GetSetO token.
-[HttpPost("/api/kyc/access-token")]
-public async Task<IActionResult> GetKycAccessToken([FromBody] KycTokenRequest request)
-{
-    // 1. Verify OTP using your own system (not shown here)
-    var otpValid = await _otpService.VerifyAsync(request.Mobile, request.Otp);
-    if (!otpValid)
-        return Unauthorized("Invalid OTP");
-
-    // 2. Fetch the GetSetO access token
-    var tokenData = await _getSetoClient.GetAccessTokenAsync(
-        mobile: request.Mobile,
-        mobileRelationshipId: request.MobileRelationshipId
-    );
-
-    // 3. Return only what the Flutter app needs
-    return Ok(new
-    {
-        token = tokenData.Token,
-        mobile = tokenData.Mobile,
-        mobileRelationshipId = tokenData.MobileRelationshipId,
-        source = tokenData.Source,
-        appExists = tokenData.AppExists  // useful if you want to show "resuming..." in your UI
-    });
-}
-```
-
-> **Never return your Secret Key or raw GetSetO API credentials to the Flutter app.** Return only the `Token` and the fields your app needs.
-
-### Error responses
-
-Every error from this endpoint (and all GetSetO API endpoints) returns the same JSON body shape, regardless of HTTP status:
+The GetSetO API returns errors as plain JSON. Use the HTTP status and `ErrorCode` to handle the error. If you contact GetSetO for help, include `ErrorState` when available.
 
 ```json
 {
-  "Message": "A human-readable description of what went wrong.",
+  "Message": "Invalid Application Id",
   "ErrorCode": 50002,
-  "ErrorState": 0
+  "ErrorState": 2
 }
 ```
 
-| HTTP Status | `ErrorCode` | When it happens |
+| HTTP status | Error code | Meaning |
 |---|---|---|
-| `401 Unauthorized` | `50009` | `ApiKey` header is missing, incorrect, or the tenant account is deactivated. |
-| `422 Unprocessable Entity` | `50001` | `Mobile` field is missing or has an invalid format. Must be 10 digits and begin with 5, 6, 7, 8, or 9. |
-| `422 Unprocessable Entity` | `50002` | `MobileRelationshipId` is missing |
-| `400 Bad Request` | `50003` | A KYC application already exists for this mobile number but under a **different** `MobileRelationshipId`. The `Message` field includes the existing application number and relationship name. |
-| `500 Internal Server Error` | `50006`–`50012` | Unexpected server-side error. Contact GetSetO support. |
+| 401 | `50009` | Your Tenant API Key is missing or invalid, or your GetSetO account is inactive. |
+| 422 | `50001` | Request validation failed, such as a missing outer `Data` field or an invalid modification client code. |
+| 422 | `50002` | The decrypted Application ID is invalid, the access-token relationship ID is missing or nonpositive, or a required value such as the modification client code is missing. |
+| 400 | `50003` | An application eligible to resume already exists under a different mobile relationship ID. |
+| 404 | `50005` | GetSetO could not find that Application ID for your account. |
+| 500 | `50011` | Required GetSetO configuration is missing. Contact GetSetO. |
+| 500 | Other, including `0` | Unexpected failure. An unreadable encrypted payload may also produce a generic error. Contact GetSetO if a verified request still fails. |
 
-> **`ErrorState`** is an internal byte used by GetSetO support to pinpoint exactly which check failed within an error code. You do not need to act on it — use `ErrorCode` to identify the type of error.
+GetSetO uses HTTP 500 with `50013` when it reports a decryption error. For either a decryption error or a generic failure on an encrypted request, check the environment, key bytes and request encoding.
 
----
+Check the mobile number format and verify that the applicant owns the number before requesting an access token. The API may return a general error for an invalid mobile number.
 
-## Security notes
+## C# backend example
 
-- Store your **Secret Key** in a secure secrets manager (e.g. AWS Secrets Manager, Azure Key Vault). Never hard-code it or commit it to source control.
-- Call this API only from your **server-side backend**. Never call it directly from the Flutter app — doing so would expose your Secret Key to end users.
-- Rotate your Secret Key periodically and update your backend configuration accordingly.
+Use this helper with .NET 6 or later. Set the `HttpClient` base address to your GetSetO HTTPS base URL, including any environment-specific path and a trailing `/`. Read your Tenant API Key and Secret Key from your backend's secret store.
 
----
+```csharp
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
-## See also
+public record Envelope(string Data);
+public record ApplicationStatusResponse(
+    string ApplicationStatus, string LastStageCompleted, string Mobile, string Email);
+public record AccessTokenResponse(
+    string Token, string Mobile, int MobileRelationshipId,
+    string ClientCode, int Source, bool AppExists);
 
-- [Flutter Integration Guide](flutter-integration.md) — how to launch the SDK and receive the `applicationId`
-- [Flutter Integration Guide — Advanced Login](flutter-integration.md#advanced-access-token-login) — how to use the access token to skip the SDK's OTP screens
-- [Theming Guide](theming.md) — customise the SDK appearance
-- [Troubleshooting](troubleshooting.md) — common issues and fixes
+public sealed class GetSetoClient
+{
+    private readonly HttpClient _http;
+    private readonly string _tenantApiKey;
+    private readonly byte[] _key;
+
+    public GetSetoClient(HttpClient http, string tenantApiKey, string secretKey)
+    {
+        _http = http;
+        _tenantApiKey = tenantApiKey;
+        _key = Encoding.UTF8.GetBytes(secretKey);
+        if (_key.Length != 32)
+            throw new ArgumentException("The Secret Key must encode to 32 bytes.");
+    }
+
+    public async Task<ApplicationStatusResponse> GetStatusAsync(
+        int applicationId, CancellationToken ct)
+    {
+        var payload = new Envelope(applicationId.ToString(CultureInfo.InvariantCulture));
+        var encrypted = await PostAsync<Envelope>("status", payload, ct);
+        var bytes = Convert.FromBase64String(encrypted.Data);
+        using var aes = Aes.Create();
+        aes.Key = _key;
+        var json = aes.DecryptCbc(bytes.AsSpan(16), bytes.AsSpan(0, 16), PaddingMode.PKCS7);
+        return JsonSerializer.Deserialize<ApplicationStatusResponse>(json)
+            ?? throw new InvalidDataException("GetSetO returned an empty status.");
+    }
+
+    public Task<AccessTokenResponse> GetAccessTokenAsync(
+        string mobile, int relationshipId, string clientCode, int source, CancellationToken ct)
+    {
+        var payload = new
+        {
+            Mobile = mobile,
+            MobileRelationshipId = relationshipId,
+            ClientCode = clientCode,
+            Source = source
+        };
+        return PostAsync<AccessTokenResponse>("access-token", payload, ct);
+    }
+
+    private async Task<T> PostAsync<T>(string endpoint, object payload, CancellationToken ct)
+        where T : class
+    {
+        using var aes = Aes.Create();
+        aes.Key = _key;
+        aes.GenerateIV();
+        var ciphertext = aes.EncryptCbc(
+            JsonSerializer.SerializeToUtf8Bytes(payload), aes.IV, PaddingMode.PKCS7);
+        var data = Convert.ToBase64String(aes.IV.Concat(ciphertext).ToArray());
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/tenant-api/{endpoint}");
+        request.Headers.Add("ApiKey", _tenantApiKey);
+        request.Content = new StringContent(
+            JsonSerializer.Serialize(new Envelope(data)), Encoding.UTF8, "application/json");
+        using var response = await _http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct)
+            ?? throw new InvalidDataException("GetSetO returned an empty response.");
+    }
+}
+```
+
+Call this controller action after the applicant signs in to your app. Configure your backend to validate the bearer token from that session. Implement `GetVerifiedKycIdentityAsync` using your identity service so it returns an identity only when the session proves mobile ownership and the applicant is authorized for the selected KYC journey. Resolve identity values from that session on your backend.
+
+```csharp
+[Authorize]
+[HttpPost("/api/kyc/access-token")]
+public async Task<IActionResult> GetKycAccessToken(CancellationToken ct)
+{
+    var identity = await _identityService.GetVerifiedKycIdentityAsync(User, ct);
+    if (identity is null)
+        return Forbid();
+
+    var result = await _getSeto.GetAccessTokenAsync(
+        identity.Mobile, identity.MobileRelationshipId,
+        identity.ClientCode, identity.Source, ct);
+
+    Response.Headers["Cache-Control"] = "no-store";
+    return Ok(new
+    {
+        token = result.Token,
+        mobile = result.Mobile,
+        mobileRelationshipId = result.MobileRelationshipId,
+        clientCode = result.ClientCode,
+        source = result.Source
+    });
+}
+```
+
+Translate GetSetO API failures into errors your app can handle and sanitize your diagnostics. Use the response field names and casing shown here in your Flutter app. See the [Flutter access-token request](flutter-integration.md#access-token-login).
